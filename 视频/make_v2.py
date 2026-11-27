@@ -8,7 +8,7 @@
 换一条视频 = 换一个 json 文件。不需要改代码。
 """
 import asyncio, os, subprocess, glob, json, sys
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(BASE, "work")
@@ -26,7 +26,7 @@ except Exception:
 W, H, FPS = 1080, 1920, 25
 FONT_B = r"C:\Windows\Fonts\msyhbd.ttc"
 FONT_R = r"C:\Windows\Fonts\msyh.ttc"
-GAP = 0.22
+GAP = 0.14
 
 
 def fit(img, size=(W, H)):
@@ -59,48 +59,51 @@ def wrap(text, font, maxw, draw):
     return [text[:cut], text[cut:]]
 
 
-def pick_size(text, big, draw):
-    f = 84 if big else 74
-    while f > 58:
+def pick_size(text, big, draw, scale=1.0):
+    f = int((84 if big else 74) * scale)
+    lo = int(58 * scale)
+    while f > lo:
         font = ImageFont.truetype(FONT_B, f)
         rows = wrap(text, font, W - 150, draw)
         if all(draw.textlength(r, font=font) <= W - 140 for r in rows):
             return f
         f -= 4
-    return 58
+    return lo
 
 
-def render(text, frame_path, big, watermark):
+def render_bg(frame_path):
+    """背景层：只裁切 + 提亮 + 盖掉工具水印，不烧字幕（字幕另叠，避免被运镜裁掉）。"""
     im = fit(Image.open(frame_path).convert("RGB"))
-    im = ImageEnhance.Brightness(im).enhance(0.80)
+    im = ImageEnhance.Brightness(im).enhance(0.92)
+    bw, bh = 300, 120
+    box = (W - bw, H - bh, W, H)
+    patch = im.crop(box).filter(ImageFilter.GaussianBlur(14))
+    patch = ImageEnhance.Brightness(patch).enhance(0.86)
+    im.paste(patch, box)
+    return im
+
+
+def render_overlay(text, big, watermark, tag_text="AI 生成画面", scale=1.0, text_y=0.74):
+    """字幕层：透明底，叠在运镜画面之上，不随画面缩放移动。"""
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     grad = Image.new("L", (1, H), 0)
     for y in range(H):
-        if y < H * 0.55:
+        if y < H * 0.58:
             v = 0
         else:
-            v = int(min(0.72, (y - H * 0.55) / (H * 0.45) * 0.72) * 255)
+            v = int(min(0.62, (y - H * 0.58) / (H * 0.42) * 0.62) * 255)
         grad.putpixel((0, y), v)
-    black = Image.new("RGB", (W, H), (0, 0, 0))
-    im = Image.composite(black, im, grad.resize((W, H)))
+    shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shade.putalpha(grad.resize((W, H)))
+    im = Image.alpha_composite(im, shade)
 
     d = ImageDraw.Draw(im)
-    size = pick_size(text, big, d)
+    size = pick_size(text, big, d, scale)
     font = ImageFont.truetype(FONT_B, size)
     small = ImageFont.truetype(FONT_R, 34)
 
-    tag = "虚构演绎 · 含AI生成内容"
-    tw = d.textlength(tag, font=small)
-    d.text(((W - tw) / 2, 96), tag, font=small, fill=(235, 235, 235))
-
-    bw, bh = 420, 320
-    m = Image.new("L", (bw, bh), 0)
-    mp = m.load()
-    for y in range(bh):
-        for x in range(bw):
-            a = (x / bw) ** 1.4 * 0.55 + (y / bh) ** 1.4 * 0.55
-            mp[x, y] = int(min(1.0, a) * 215)
-    corner = Image.new("RGB", (bw, bh), (0, 0, 0))
-    im.paste(corner, (W - bw, H - bh), m)
+    tw = d.textlength(tag_text, font=small)
+    d.text(((W - tw) / 2, 96), tag_text, font=small, fill=(235, 235, 235))
 
     wm = ImageFont.truetype(FONT_R, 32)
     wtw = d.textlength(watermark, font=wm)
@@ -110,12 +113,20 @@ def render(text, frame_path, big, watermark):
     rows = wrap(text, font, W - 150, d)
     lh = size + 22
     total = len(rows) * lh
-    y0 = int(H * 0.70) - total // 2
+    y0 = int(H * text_y) - total // 2
     for i, r in enumerate(rows):
         tw = d.textlength(r, font=font)
         d.text(((W - tw) / 2, y0 + i * lh), r, font=font, fill=(255, 255, 255),
                stroke_width=8, stroke_fill=(0, 0, 0))
     return im
+
+
+def render_flat(frame_path, text, big, watermark, tag_text="AI 生成画面",
+                scale=1.0, text_y=0.74):
+    """封面用：背景与字幕合成一张不透明图。"""
+    bg = render_bg(frame_path).convert("RGBA")
+    ov = render_overlay(text, big, watermark, tag_text, scale, text_y)
+    return Image.alpha_composite(bg, ov).convert("RGB")
 
 
 async def tts(text, path, voice, rate):
@@ -151,6 +162,9 @@ async def main():
     voice = cfg.get("voice", "zh-CN-YunjianNeural")
     rate = cfg.get("rate", "-8%")
     watermark = cfg.get("watermark", "")
+    tag_text = cfg.get("tag", "AI 生成画面")
+    scale = cfg.get("font_scale", 1.0)
+    text_y = cfg.get("text_y", 0.74)
     frames = [os.path.join(BASE, p) if not os.path.isabs(p) else p
               for p in cfg["frames"]]
     lines = cfg["lines"]
@@ -164,29 +178,54 @@ async def main():
         ap = os.path.join(WORK, f"{vid}_a{i:03d}.mp3")
         await tts(text, ap, voice, rate)
         d = dur(ap)
-        img = render(text, fp, big, watermark)
-        ip = os.path.join(WORK, f"{vid}_f{i:03d}.png")
-        img.save(ip)
-        infos.append((ip, ap, max(d, 0.9) + GAP, text))
+        bp = os.path.join(WORK, f"{vid}_b{i:03d}.png")
+        render_bg(fp).save(bp)
+        op = os.path.join(WORK, f"{vid}_o{i:03d}.png")
+        render_overlay(text, big, watermark, tag_text, scale, text_y).save(op)
+        infos.append((bp, op, ap, max(d, 0.9) + GAP, text, ln.get("motion")))
         print(f"  {i+1}/{len(lines)} {d:.2f}s  {text}")
 
     print("合成片段...")
     segs = []
-    for i, (ip, ap, d, text) in enumerate(infos):
+    MOTIONS = ["in", "out", "left", "right", "in", "right", "out", "left"]
+    Z = 1.18
+    for i, (bp, op, ap, d, text, mo) in enumerate(infos):
         seg = os.path.join(WORK, f"{vid}_s{i:03d}.mp4")
         if use_zoom:
             nf = max(2, int(d * FPS))
-            vf = (f"scale=1620:2880,zoompan=z='min(1+0.0009*on,1.14)':"
-                  f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            m = mo or MOTIONS[i % len(MOTIONS)]
+            step = 0.18 / nf
+            if m == "in":
+                zv = f"min(1+{step:.6f}*on,{Z})"
+                xv = "iw/2-(iw/zoom/2)"
+                yv = "ih/2-(ih/zoom/2)"
+            elif m == "out":
+                zv = f"max({Z}-{step:.6f}*on,1)"
+                xv = "iw/2-(iw/zoom/2)"
+                yv = "ih/2-(ih/zoom/2)"
+            elif m == "left":
+                zv = f"{Z}"
+                xv = f"(iw-iw/zoom)*(1-on/{nf})"
+                yv = "ih/2-(ih/zoom/2)"
+            else:
+                zv = f"{Z}"
+                xv = f"(iw-iw/zoom)*(on/{nf})"
+                yv = "ih/2-(ih/zoom/2)"
+            vf = (f"scale=1620:2880,zoompan=z='{zv}':x='{xv}':y='{yv}':"
                   f"d={nf}:s={W}x{H}:fps={FPS}")
-            cmd = [FFMPEG, "-y", "-loop", "1", "-i", ip, "-i", ap,
-                   "-vf", vf,
+            fc = f"[0:v]{vf}[bg];[bg][2:v]overlay=0:0[v]"
+            cmd = [FFMPEG, "-y", "-loop", "1", "-i", bp, "-i", ap,
+                   "-loop", "1", "-i", op,
+                   "-filter_complex", fc, "-map", "[v]", "-map", "1:a",
                    "-c:v", "libx264", "-preset", "medium", "-crf", "20",
                    "-pix_fmt", "yuv420p", "-r", str(FPS),
                    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
                    "-t", f"{d:.3f}", "-shortest", seg]
         else:
-            cmd = [FFMPEG, "-y", "-loop", "1", "-i", ip, "-i", ap,
+            fc = "[0:v][1:v]overlay=0:0[v]"
+            cmd = [FFMPEG, "-y", "-loop", "1", "-i", bp, "-loop", "1", "-i", op,
+                   "-i", ap,
+                   "-filter_complex", fc, "-map", "[v]", "-map", "2:a",
                    "-c:v", "libx264", "-preset", "medium", "-crf", "20",
                    "-pix_fmt", "yuv420p", "-r", str(FPS),
                    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
@@ -204,11 +243,11 @@ async def main():
     final = os.path.join(OUT, f"{vid}.mp4")
     subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lst,
                     "-c", "copy", final], capture_output=True)
-    total = sum(x[2] for x in infos)
+    total = sum(x[3] for x in infos)
     print(f"完成: {final}  时长约 {total:.1f}s")
 
     if cfg.get("cover"):
-        cover = render(cfg["cover"], frames[0], True, watermark)
+        cover = render_flat(frames[0], cfg["cover"], True, watermark, tag_text, scale, text_y)
         cover.save(os.path.join(OUT, f"{vid}_封面.jpg"), quality=92)
         print("封面已出")
 
