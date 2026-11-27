@@ -1,0 +1,33 @@
+{
+  "id": "第01条C_倒金字塔",
+  "voice": "zh-CN-YunjianNeural",
+  "rate": "-8%",
+  "watermark": "@老许讲人生",
+  "cover": "那些菜，她一个人吃了二十天",
+  "frames": [
+    "frames/Vertical_9_16_documentary_phot_2026-11-27T04-21-49.png",
+    "frames/Vertical_9_16_documentary_phot_2026-11-27T04-22-03.png",
+    "frames/Vertical_9_16_documentary_phot_2026-11-27T04-22-17.png"
+  ],
+  "lines": [
+    { "text": "儿子走后", "frame": 2, "big": false },
+    { "text": "那些菜，她一个人吃了二十天", "frame": 2, "big": true },
+    { "text": "菜是她提前十天买的", "frame": 2, "big": false },
+    { "text": "冰箱塞不下，就挂在阳台上", "frame": 2, "big": false },
+    { "text": "她不说想他", "frame": 2, "big": false },
+    { "text": "就说家里什么都好", "frame": 2, "big": false },
+    { "text": "我五十三了", "frame": 0, "big": false },
+    { "text": "这半辈子，见过不少这样的人", "frame": 0, "big": false },
+    { "text": "有个人失业半年", "frame": 1, "big": false },
+    { "text": "每天早上七点照样出门", "frame": 1, "big": false },
+    { "text": "在公园长椅上坐到下午五点", "frame": 1, "big": false },
+    { "text": "回家跟老婆说，今天开会", "frame": 1, "big": false },
+    { "text": "他不敢让她知道自己没班上", "frame": 1, "big": true },
+    { "text": "我不评价他们过得对不对", "frame": 0, "big": false },
+    { "text": "我就是觉得", "frame": 0, "big": false },
+    { "text": "这些人的日子，值得有人讲一讲", "frame": 0, "big": true },
+    { "text": "我是老许", "frame": 0, "big": false },
+    { "text": "每天晚上八点，我讲一个给你听", "frame": 0, "big": false },
+    { "text": "你妈，是不是也这样", "frame": 2, "big": true }
+  ]
+}
